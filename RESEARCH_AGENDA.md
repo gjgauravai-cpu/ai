@@ -9,7 +9,7 @@ the verdict + date in the table below after testing. NEVER tune-to-pass.
 | # | Candidate | Spec + causality warnings | Verdict |
 |---|---|---|---|
 | 1 | Drawdown-throttle overlay | Hysteretic tiers 1.0/0.7/0.5/0.0 on the base rule's SHIFTED equity-proxy drawdown; tiers -15/-30/-45%, 5pp hysteresis. Implemented as vol_target_har_live_dd (causality unit-tested). | **FAIL 2026-08-18** - real-data gate: Sharpe 0.404, CAGR 11.2%, maxDD -41.9%, but matched-null p=0.177 (timing not distinguishable from random de-risking); 7/8 checks passed, killed by the null test. DD-vs-CAGR trade only, no edge. |
-| 2 | VIX term-structure gate | ^VIX/^VIX3M backwardation as soft de-leverage multiplier; causal rolling-quantile threshold (never a hardcoded 1.0); must show INCREMENTAL Calmar over regime_sma. | UNTESTED |
+| 2 | VIX term-structure gate | ^VIX/^VIX3M backwardation as soft de-leverage multiplier; causal rolling-quantile threshold (never a hardcoded 1.0); must show INCREMENTAL Calmar over regime_sma. Implemented as vol_target_har_live_vix + models.vix_term_gate (2 params: vix_ts_window=756, vix_ts_q=0.90; causality unit-tested in test_vix_gate.py). | **IMPLEMENTED - GATE NOT YET RUN 2026-12-01** - no Sharpe/p-value yet. Cloud board could not run promote.py: every market-data host is blocked for the session (yahoo/stooq/cboe all 403 at the egress proxy) and the CI dispatch of promote.yml was refused by the sandbox permission layer. Needs ONE owner-approved dispatch of promote.yml with strategy=vol_target_har_live_vix; the verdict replaces this cell. Still counts as this month's item - do NOT select a new candidate instead. |
 | 3 | Markov-switching regime (Hamilton) | statsmodels MarkovRegression, 2-state, walk-forward refit; replaces 200-DMA as hold/cash. | UNTESTED |
 | 4 | Fractional-Kelly ceiling | w = min(vol_target_w, kelly_cap) from slow EWMA drift / slow var; CEILING-ONLY (never increases exposure). | UNTESTED |
 | 5 | CVaR throttle | scale = clip(cvar_budget/|trailing 63d 5% CVaR|, 0, 1), smooth clip; overlaps vol-target - must show incremental maxDD benefit. | UNTESTED |
@@ -24,6 +24,17 @@ all failed matched-null) | intraday trading (session Sharpe 0.41 vs 0.96 overnig
 | 4-signal combiners / regime routers (overfit trap per panel).
 
 ## Board notes
+- 2026-12-01: Monthly board. ideas.md still has ZERO rows (no web idea has ever
+  been appended, and there is no scanner workflow in .github/workflows), so
+  selection fell through to the top UNTESTED agenda item, #2. Implemented and
+  causality-tested it (see the row above) but could NOT obtain the gate verdict:
+  market data is unreachable from the cloud session and the promote.yml dispatch
+  was denied. The implementation is pushed and ready; the gate run is the only
+  outstanding step. Efficiency review: the weekly web scanner has produced
+  nothing for >=2 months - recommend dropping it to quarterly (or retiring it)
+  and verifying it is actually wired, since an empty backlog is indistinguishable
+  from a dead scanner. Model routing (no model in the daily trade path, deep
+  model monthly) still looks right.
 - 2026-08-18: Cloud board implemented item #1 but was blocked (sandbox: all
   market-data hosts 403, repo write 403) AND found promote.py had been crashing
   since c343884 (gate.evaluate lacked additional_checks). Both fixed in this
