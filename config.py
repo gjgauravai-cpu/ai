@@ -71,6 +71,11 @@ class EngineConfig:
     # implied-vol floor for the HAR sizer (multi-agent panel rank 2)
     iv_floor_beta: float = 0.65        # floor = beta * L * VIX/100; tuned to bind ~10-20% of days
     vix_symbol: str = "^VIX"           # forward implied-vol index used for the floor
+    vix3m_symbol: str = "^VIX3M"       # 3-month implied-vol index (term-structure gate)
+    # VIX term-structure gate (research agenda #2) - PRE-COMMITTED, never tuned.
+    # Exactly TWO parameters: the trailing window and the de-leverage quantile.
+    vix_ts_window: int = 756           # 3 trading years of trailing VIX/VIX3M history
+    vix_ts_q: float = 0.90             # de-leverage above this trailing quantile of the ratio
     # live deployment: low-turnover rebalancing (T+1 cash-account safe)
     live_rebalance_days: int = 5       # only revisit the target weight weekly
     live_band: float = 0.08          # and only trade when |target - held| exceeds this

@@ -263,3 +263,41 @@ def iv_floored_vol(har_vol: pd.Series, vix_close: pd.Series, leverage: float,
     both = har_vol.notna() & floor.notna()
     blended[both] = np.maximum(har_vol[both], floor[both])
     return blended.rename("iv_blended_vol")
+
+
+def vix_term_gate(vix_close: pd.Series, vix3m_close: pd.Series,
+                  window: int = 756, q: float = 0.90,
+                  min_periods: int = 252) -> pd.Series:
+    """Research agenda #2 — VIX term-structure backwardation gate (soft).
+
+    The ratio VIX/VIX3M is the slope of the implied-vol term structure. In calm
+    markets it sits below 1 (contango: near-dated vol cheaper than 3-month); in
+    stress it inverts (backwardation) as hedging demand concentrates in the front
+    month. That inversion is a forward-looking stress read that HAR-RV, being
+    backward-looking, cannot produce.
+
+    The threshold is a CAUSAL ROLLING QUANTILE of the ratio's own trailing
+    distribution, never a hardcoded 1.0: the structural level of the ratio drifts
+    with the VIX complex and a fixed 1.0 would be an in-sample constant. Exposure
+    is multiplied by a SOFT multiplier that falls linearly from 1.0 at the q-th
+    trailing percentile to 0.0 at the top of the trailing distribution, so there
+    is no third tuned parameter (no de-leverage level to choose).
+
+    CAUSALITY: the ratio is SHIFTED ONE DAY before any rolling statistic is
+    taken, so day t's multiplier uses only closes through t-1. The rolling rank
+    is computed over the shifted series, i.e. it ranks yesterday's ratio inside
+    the window of ratios that ended yesterday — no future information enters.
+
+    Neutral (1.0) during warmup and wherever either index is missing, so the
+    pre-VIX3M sample (before ~Dec 2007) is identical to the ungated base rule.
+    """
+    pair = pd.concat([vix_close.rename("v"), vix3m_close.rename("v3")],
+                     axis=1).dropna()
+    if pair.empty:
+        return pd.Series(dtype=float, name="vix_gate")
+    ratio = (pair["v"] / pair["v3"]).replace([np.inf, -np.inf], np.nan).dropna()
+    ratio = ratio.shift(1)                     # causal: information through t-1 only
+    rank = ratio.rolling(window, min_periods=min_periods).rank(pct=True)
+    # soft ramp: 1.0 at/below the q-th trailing percentile, 0.0 at the very top
+    gate = 1.0 - ((rank - q) / (1.0 - q)).clip(lower=0.0, upper=1.0)
+    return gate.fillna(1.0).rename("vix_gate")        # warmup -> neutral

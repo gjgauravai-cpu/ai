@@ -46,7 +46,8 @@ def synth_spec(underlying: str, lev: float) -> LetfSpec:
 
 def run_one(underlying: str, lev: float, und_df: pd.DataFrame, rf: pd.Series,
             cfg: EngineConfig, strategies: list[str],
-            vix_close: pd.Series | None = None) -> dict:
+            vix_close: pd.Series | None = None,
+            vix3m_close: pd.Series | None = None) -> dict:
     spec = synth_spec(underlying, lev)
     und_ret = data.daily_returns(und_df).dropna()
     letf_ret = letf_mod.synthetic_letf_returns(und_ret, spec, rf,
@@ -59,6 +60,14 @@ def run_one(underlying: str, lev: float, und_df: pd.DataFrame, rf: pd.Series,
     iv_blended = (models.iv_floored_vol(har_l, vix_close, lev, cfg.iv_floor_beta,
                                         cfg.trading_days)
                   if vix_close is not None else har_l)
+    # VIX term-structure gate (agenda #2): neutral 1.0 whenever VIX3M is absent,
+    # so a run without the 3-month index reproduces the ungated base rule exactly.
+    if vix_close is not None and vix3m_close is not None:
+        vix_gate = (models.vix_term_gate(vix_close, vix3m_close, cfg.vix_ts_window,
+                                         cfg.vix_ts_q, cfg.garch_min_obs)
+                    .reindex(letf_ret.index).ffill().fillna(1.0))
+    else:
+        vix_gate = pd.Series(1.0, index=letf_ret.index, name="vix_gate")
     ctx = {
         "letf_ret": letf_ret,
         "underlying_close": und_df["close"],
@@ -68,6 +77,7 @@ def run_one(underlying: str, lev: float, und_df: pd.DataFrame, rf: pd.Series,
                                   cfg.garch_min_obs, cfg.trading_days),
         "har_vol": har_l,
         "iv_blended_vol": iv_blended,
+        "vix_gate": vix_gate,
         "tsmom": models.tsmom_signal(und_df["close"], cfg.sma_window),
         "ar1": models.rolling_ar1(und_ret, cfg.autocorr_window),
         "regime_sma": models.sma_regime(und_df["close"], cfg.sma_window),
@@ -104,17 +114,19 @@ def main() -> None:
     levs = [float(x) for x in args.levs.split(",")]
     strategies = [s.strip() for s in args.strategies.split(",") if s.strip()]
 
-    prices = data.load_prices(unders + [cfg.vix_symbol], cfg.start, None,
-                              refresh=args.refresh)
+    prices = data.load_prices(unders + [cfg.vix_symbol, cfg.vix3m_symbol], cfg.start,
+                              None, refresh=args.refresh)
     rf = data.risk_free_series(cfg.start, None, cfg.fallback_rf)
     vix_close = prices[cfg.vix_symbol]["close"] if cfg.vix_symbol in prices else None
+    vix3m_close = (prices[cfg.vix3m_symbol]["close"]
+                   if cfg.vix3m_symbol in prices else None)
 
     results, decay_rows = {}, []
     for u in unders:
-        if u not in prices or u == cfg.vix_symbol:
+        if u not in prices or u in (cfg.vix_symbol, cfg.vix3m_symbol):
             continue
         for L in levs:
-            r = run_one(u, L, prices[u], rf, cfg, strategies, vix_close)
+            r = run_one(u, L, prices[u], rf, cfg, strategies, vix_close, vix3m_close)
             key = f"{u} {int(L)}x"
             results[key] = r
             d = r["decomp"]

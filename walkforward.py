@@ -104,11 +104,12 @@ def main() -> None:
     ap.add_argument("--start", default="1999-01-01")
     args = ap.parse_args()
     cfg = EngineConfig(start=args.start)
-    prices = data.load_prices(["QQQ", cfg.vix_symbol], cfg.start, None)
+    prices = data.load_prices(["QQQ", cfg.vix_symbol, cfg.vix3m_symbol], cfg.start, None)
     rf = data.risk_free_series(cfg.start, None, cfg.fallback_rf)
     vix = prices[cfg.vix_symbol]["close"] if cfg.vix_symbol in prices else None
+    vix3m = prices[cfg.vix3m_symbol]["close"] if cfg.vix3m_symbol in prices else None
     result = run_one("QQQ", 3.0, prices["QQQ"], rf, cfg,
-                     [args.strategy, "buy_hold"], vix)
+                     [args.strategy, "buy_hold"], vix, vix3m)
     folds, stress, checks = promotion_checks(result["letf_ret"], result["weights"][args.strategy],
                                               result["spec"], cfg, rf)
     print("WALK-FORWARD FOLDS")
